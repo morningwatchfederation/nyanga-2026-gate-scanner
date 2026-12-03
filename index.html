@@ -122,6 +122,9 @@
       placeholder="Enter authorised access code">
 
     <div id="reader"></div>
+    <button id="admitButton" onclick="admitParticipant()" hidden>
+  ADMIT PARTICIPANT
+</button>
     <button onclick="startScanner()">START CAMERA / SCAN QR</button>
 
     <div id="result"></div>
@@ -141,6 +144,8 @@
       "https://nyanga-gate-api.morningwatchfederation.workers.dev/";
 
     let scanner = null;
+    let currentToken = "";
+let currentParticipant = null;
     let processing = false;
 
     async function startScanner() {
@@ -154,6 +159,11 @@
 
       document.getElementById("result").style.display = "none";
       document.getElementById("scanAgain").hidden = true;
+      document.getElementById("admitButton").hidden = true;
+document.getElementById("admitButton").disabled = false;
+document.getElementById("admitButton").textContent = "ADMIT PARTICIPANT";
+currentToken = "";
+currentParticipant = null;
       processing = false;
 
       try {
@@ -207,18 +217,32 @@
         const result = await response.json();
 
         if (result.valid === true) {
-          showResult(true, `
-            <h2>PASS VALID</h2>
-            <strong>Participant:</strong> ${escapeHTML(result.name)}<br>
-            <strong>Category:</strong> ${escapeHTML(result.category)}<br>
-            <strong>Participant ID:</strong> ${escapeHTML(result.participantId)}<br>
-            <br>
-            <strong>NOT CHECKED IN</strong>
-          `);
-        } else {
-          showResult(false,
-            `<h2>PASS REJECTED</h2>${escapeHTML(result.message || "Verification failed.")}`);
-        }
+  currentToken = decodedText.trim();
+  currentParticipant = result;
+
+  showResult(true, `
+    <h2>PASS VALID</h2>
+    <strong>Name:</strong> ${escapeHTML(result.name)}<br>
+    <strong>Age Group:</strong> ${escapeHTML(result.category)}<br>
+    <strong>Federation:</strong> ${escapeHTML(result.federation)}<br>
+    <strong>District:</strong> ${escapeHTML(result.district)}<br>
+    <strong>Participant ID:</strong> ${escapeHTML(result.participantId)}<br>
+    <br>
+    <strong>NOT CHECKED IN</strong>
+  `);
+
+  document.getElementById("admitButton").hidden = false;
+
+} else {
+  currentToken = "";
+  currentParticipant = null;
+  document.getElementById("admitButton").hidden = true;
+
+  showResult(false, `
+    <h2>PASS REJECTED</h2>
+    ${escapeHTML(result.message || "Verification failed.")}
+  `);
+}
 
       } catch (error) {
         showResult(false,
@@ -244,6 +268,78 @@
         "'": "&#39;"
       })[char]);
     }
+    async function admitParticipant() {
+  if (!currentToken || !currentParticipant) {
+    alert("Please verify a participant's pass first.");
+    return;
+  }
+
+  const confirmed = confirm(
+    "Confirm admission for " +
+    currentParticipant.name +
+    " (" + currentParticipant.participantId + ")?"
+  );
+
+  if (!confirmed) return;
+
+  const button = document.getElementById("admitButton");
+  button.disabled = true;
+  button.textContent = "RECORDING ADMISSION...";
+
+  try {
+    const response = await fetch(WORKER_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        action: "admit",
+        token: currentToken,
+        officer: document.getElementById("officer").value.trim(),
+        accessCode: document.getElementById("accessCode").value.trim()
+      })
+    });
+
+    const result = await response.json();
+
+    if (result.valid === true && result.admitted === true) {
+      currentToken = "";
+      currentParticipant = null;
+
+      showResult(true, `
+        <h2>ADMISSION SUCCESSFUL</h2>
+        <strong>Name:</strong> ${escapeHTML(result.name)}<br>
+        <strong>Age Group:</strong> ${escapeHTML(result.category)}<br>
+        <strong>Federation:</strong> ${escapeHTML(result.federation)}<br>
+        <strong>District:</strong> ${escapeHTML(result.district)}<br>
+        <strong>Participant ID:</strong> ${escapeHTML(result.participantId)}<br>
+        <strong>Gate Officer:</strong> ${escapeHTML(result.officer)}<br>
+        <br>
+        <strong>CHECK-IN RECORDED</strong>
+      `);
+
+      button.hidden = true;
+      button.disabled = false;
+      button.textContent = "ADMIT PARTICIPANT";
+
+    } else {
+      showResult(false, `
+        <h2>ADMISSION REJECTED</h2>
+        ${escapeHTML(result.message || "Admission failed.")}
+      `);
+
+      button.disabled = false;
+      button.textContent = "ADMIT PARTICIPANT";
+    }
+
+  } catch (error) {
+    showResult(false,
+      "Connection error. Check the admission status before trying again.");
+
+    button.disabled = false;
+    button.textContent = "ADMIT PARTICIPANT";
+  }
+}
   </script>
 </body>
 </html>
