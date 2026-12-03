@@ -2,199 +2,246 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Nyanga 2026 Gate Scanner</title>
+
   <script src="https://unpkg.com/html5-qrcode"></script>
 
   <style>
+    * { box-sizing: border-box; }
+
     body {
-      font-family: Arial, sans-serif;
-      background: #f1f4f8;
       margin: 0;
       padding: 20px;
-      text-align: center;
+      font-family: Arial, sans-serif;
+      background: #f1f4f8;
+      color: #172033;
     }
+
     .container {
       max-width: 480px;
       margin: auto;
       background: white;
-      padding: 24px;
+      padding: 22px;
       border-radius: 14px;
-      box-shadow: 0 3px 12px #0002;
+      box-shadow: 0 3px 15px #00000012;
     }
-    h2 { color: #173b68; }
-    p { color: #555; }
+
+    h1 {
+      text-align: center;
+      font-size: 23px;
+      margin-bottom: 5px;
+    }
+
+    .subtitle {
+      text-align: center;
+      color: #526078;
+      margin-bottom: 22px;
+    }
+
+    label {
+      display: block;
+      font-weight: bold;
+      margin: 14px 0 6px;
+    }
+
     input {
-      box-sizing: border-box;
       width: 100%;
-      padding: 14px;
-      margin: 10px 0;
-      border: 1px solid #ccc;
-      border-radius: 7px;
+      padding: 13px;
+      border: 1px solid #cbd3df;
+      border-radius: 8px;
       font-size: 16px;
     }
+
+    #reader {
+      width: 100%;
+      margin-top: 18px;
+    }
+
     button {
       width: 100%;
       padding: 14px;
-      margin-top: 10px;
+      margin-top: 15px;
       border: none;
-      border-radius: 7px;
-      background: #173b68;
+      border-radius: 8px;
+      background: #173c70;
       color: white;
       font-size: 16px;
+      font-weight: bold;
       cursor: pointer;
     }
-    #reader { width: 100%; margin-top: 20px; }
-    #result {
-      padding: 16px;
-      margin-top: 20px;
-      border-radius: 8px;
-      white-space: pre-line;
-      font-weight: bold;
+
+    button:disabled {
+      opacity: 0.5;
     }
-    .waiting { background: #e8eef7; color: #173b68; }
-    .success { background: #d8f3df; color: #176b35; }
-    .error { background: #fde0e0; color: #a00000; }
-    #bridge { display: none; }
+
+    #result {
+      display: none;
+      margin-top: 20px;
+      padding: 18px;
+      border-radius: 10px;
+      line-height: 1.6;
+    }
+
+    .valid {
+      display: block !important;
+      background: #e5f7eb;
+      border: 1px solid #26934c;
+    }
+
+    .invalid {
+      display: block !important;
+      background: #fdeaea;
+      border: 1px solid #cf3333;
+    }
+
+    .info {
+      margin-top: 12px;
+      color: #526078;
+      font-size: 13px;
+      text-align: center;
+    }
   </style>
 </head>
 
 <body>
   <div class="container">
-    <h2>INTER-FEDERATION YOUTH CAMP</h2>
-    <h3>NYANGA 2026</h3>
-    <p><strong>ANCHORED IN HOPE</strong></p>
-    <p>GATE ADMISSION SCANNER</p>
 
-    <input id="officer" placeholder="Gate officer's name">
+    <h1>INTER-FEDERATION YOUTH CAMP</h1>
+    <div class="subtitle">
+      NYANGA 2026 · ANCHORED IN HOPE<br>
+      GATE ADMISSION SCANNER
+    </div>
+
+    <label for="officer">Gate Officer Name</label>
+    <input id="officer" type="text"
+      placeholder="Enter your full name">
+
+    <label for="accessCode">Gate Access Code</label>
     <input id="accessCode" type="password"
-      placeholder="Gate access code">
-
-    <button onclick="startScanner()">START CAMERA / SCAN QR</button>
+      placeholder="Enter authorised access code">
 
     <div id="reader"></div>
 
-    <div id="result" class="waiting">
-      Enter your details and start scanning.
+    <div id="result"></div>
+
+    <button id="scanAgain" onclick="startScanner()" hidden>
+      SCAN NEXT PASS
+    </button>
+
+    <div class="info">
+      Verification only. This scanner does not record admission.
     </div>
 
-    <button onclick="resetScanner()">SCAN NEXT PARTICIPANT</button>
   </div>
 
-  <iframe
-    id="bridge"
-    src="https://script.google.com/macros/s/AKfycbwKusn3TBPj1PJJgsSHnVb4GVGx4HWVHiyb_7GliSr5KuKU4IrxBJS7rgppsH7YlZ-R2A/exec?page=bridge">
-  </iframe>
-
   <script>
-    const SCRIPT_ORIGIN = 'https://morningwatchfederation.github.io';
-    const bridge = document.getElementById('bridge');
+    const WORKER_URL =
+      "https://nyanga-gate-api.morningwatchfederation.workers.dev/";
 
-    let scanner;
-    let busy = false;
-    let bridgeReady = false;
-    let pendingRequest = null;
+    let scanner = null;
+    let processing = false;
 
-    bridge.addEventListener('load', function() {
-      bridgeReady = true;
-    });
+    async function startScanner() {
+      const officer = document.getElementById("officer").value.trim();
+      const accessCode = document.getElementById("accessCode").value.trim();
 
-    function showResult(message, type) {
-      const result = document.getElementById('result');
-      result.textContent = message;
-      result.className = type;
+      if (!officer || !accessCode) {
+        showResult(false, "Enter the gate officer name and access code first.");
+        return;
+      }
+
+      document.getElementById("result").style.display = "none";
+      document.getElementById("scanAgain").hidden = true;
+      processing = false;
+
+      try {
+        if (scanner) {
+          try { await scanner.clear(); } catch (e) {}
+        }
+
+        scanner = new Html5Qrcode("reader");
+
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 250, height: 250 } },
+          onScanSuccess,
+          () => {}
+        );
+
+      } catch (error) {
+        showResult(false,
+          "Camera could not start. Allow camera permission and try again.");
+      }
     }
 
-    function startScanner() {
-      const officer = document.getElementById('officer').value.trim();
-      const code = document.getElementById('accessCode').value;
+    async function onScanSuccess(decodedText) {
+      if (processing) return;
 
-      if (!officer || !code) {
-        showResult('Enter the gate officer name and access code.', 'error');
-        return;
+      processing = true;
+
+      try {
+        await scanner.stop();
+      } catch (e) {}
+
+      showResult(false, "Verifying admission pass...");
+
+      const officer = document.getElementById("officer").value.trim();
+      const accessCode = document.getElementById("accessCode").value.trim();
+
+      try {
+        const response = await fetch(WORKER_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            action: "verify",
+            token: decodedText.trim(),
+            officer: officer,
+            accessCode: accessCode
+          })
+        });
+
+        const result = await response.json();
+
+        if (result.valid === true) {
+          showResult(true, `
+            <h2>PASS VALID</h2>
+            <strong>Participant:</strong> ${escapeHTML(result.name)}<br>
+            <strong>Category:</strong> ${escapeHTML(result.category)}<br>
+            <strong>Participant ID:</strong> ${escapeHTML(result.participantId)}<br>
+            <br>
+            <strong>NOT CHECKED IN</strong>
+          `);
+        } else {
+          showResult(false,
+            `<h2>PASS REJECTED</h2>${escapeHTML(result.message || "Verification failed.")}`);
+        }
+
+      } catch (error) {
+        showResult(false,
+          "Could not reach the verification service. Check your internet connection and try again.");
       }
 
-      if (!bridgeReady) {
-        showResult('Verification bridge is still loading. Please wait.', 'waiting');
-        return;
-      }
-
-      if (typeof Html5QrcodeScanner === 'undefined') {
-        showResult('QR scanner library failed to load.', 'error');
-        return;
-      }
-
-      if (scanner) scanner.clear().catch(() => {});
-
-      busy = false;
-
-      scanner = new Html5QrcodeScanner(
-        'reader',
-        { fps: 10, qrbox: { width: 250, height: 250 } },
-        false
-      );
-
-      scanner.render(function(decodedText) {
-        if (busy) return;
-        busy = true;
-
-        scanner.clear().catch(() => {});
-
-        const requestId = String(Date.now());
-
-        pendingRequest = requestId;
-
-        showResult('QR scanned. Verifying with Google Sheets...', 'waiting');
-
-        bridge.contentWindow.postMessage({
-          type: 'NYANGA_GATE_VERIFY',
-          requestId: requestId,
-          token: decodedText,
-          officer: officer,
-          accessCode: code
-        }, '*');
-
-      }, function() {});
-
-      showResult('Camera starting. Allow camera access.', 'waiting');
+      document.getElementById("scanAgain").hidden = false;
     }
 
-    window.addEventListener('message', function(event) {
-      if (event.source !== bridge.contentWindow) return;
+    function showResult(valid, message) {
+      const result = document.getElementById("result");
+      result.className = valid ? "valid" : "invalid";
+      result.innerHTML = message;
+      result.style.display = "block";
+    }
 
-      const data = event.data;
-
-      if (!data || data.type !== 'NYANGA_GATE_RESULT') return;
-      if (data.requestId !== pendingRequest) return;
-
-      pendingRequest = null;
-
-      if (data.result && data.result.valid) {
-        const p = data.result;
-
-        showResult(
-          'PASS VALID — NOT CHECKED IN\n\n' +
-          'Name: ' + p.name + '\n' +
-          'Participant ID: ' + p.participantId + '\n' +
-          'Category: ' + p.category,
-          'success'
-        );
-      } else {
-        showResult(
-          data.result && data.result.message
-            ? data.result.message
-            : 'Verification failed.',
-          'error'
-        );
-      }
-    });
-
-    function resetScanner() {
-      if (scanner) scanner.clear().catch(() => {});
-      scanner = null;
-      busy = false;
-      pendingRequest = null;
-      showResult('Ready for the next participant.', 'waiting');
+    function escapeHTML(value) {
+      return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      })[char]);
     }
   </script>
 </body>
