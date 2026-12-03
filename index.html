@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Nyanga 2026 Gate Scanner</title>
-
   <script src="https://unpkg.com/html5-qrcode"></script>
 
   <style>
@@ -15,7 +14,6 @@
       padding: 20px;
       text-align: center;
     }
-
     .container {
       max-width: 480px;
       margin: auto;
@@ -24,20 +22,17 @@
       border-radius: 14px;
       box-shadow: 0 3px 12px #0002;
     }
-
     h2 { color: #173b68; }
     p { color: #555; }
-
     input {
       box-sizing: border-box;
       width: 100%;
       padding: 14px;
-      margin: 15px 0;
+      margin: 10px 0;
       border: 1px solid #ccc;
       border-radius: 7px;
       font-size: 16px;
     }
-
     button {
       width: 100%;
       padding: 14px;
@@ -49,12 +44,7 @@
       font-size: 16px;
       cursor: pointer;
     }
-
-    #reader {
-      width: 100%;
-      margin-top: 20px;
-    }
-
+    #reader { width: 100%; margin-top: 20px; }
     #result {
       padding: 16px;
       margin-top: 20px;
@@ -62,10 +52,10 @@
       white-space: pre-line;
       font-weight: bold;
     }
-
     .waiting { background: #e8eef7; color: #173b68; }
     .success { background: #d8f3df; color: #176b35; }
     .error { background: #fde0e0; color: #a00000; }
+    #bridge { display: none; }
   </style>
 </head>
 
@@ -76,19 +66,38 @@
     <p><strong>ANCHORED IN HOPE</strong></p>
     <p>GATE ADMISSION SCANNER</p>
 
-    <input id="officer" placeholder="Enter gate officer's name">
+    <input id="officer" placeholder="Gate officer's name">
+    <input id="accessCode" type="password"
+      placeholder="Gate access code">
 
     <button onclick="startScanner()">START CAMERA / SCAN QR</button>
 
     <div id="reader"></div>
 
     <div id="result" class="waiting">
-      Enter your name and start scanning.
+      Enter your details and start scanning.
     </div>
+
+    <button onclick="resetScanner()">SCAN NEXT PARTICIPANT</button>
   </div>
 
+  <iframe
+    id="bridge"
+    src="https://script.google.com/macros/s/AKfycbwKusn3TBPj1PJJgsSHnVb4GVGx4HWVHiyb_7GliSr5KuKU4IrxBJS7rgppsH7YlZ-R2A/exec?page=bridge">
+  </iframe>
+
   <script>
+    const SCRIPT_ORIGIN = 'https://morningwatchfederation.github.io';
+    const bridge = document.getElementById('bridge');
+
     let scanner;
+    let busy = false;
+    let bridgeReady = false;
+    let pendingRequest = null;
+
+    bridge.addEventListener('load', function() {
+      bridgeReady = true;
+    });
 
     function showResult(message, type) {
       const result = document.getElementById('result');
@@ -98,9 +107,15 @@
 
     function startScanner() {
       const officer = document.getElementById('officer').value.trim();
+      const code = document.getElementById('accessCode').value;
 
-      if (!officer) {
-        showResult('Please enter the gate officer name.', 'error');
+      if (!officer || !code) {
+        showResult('Enter the gate officer name and access code.', 'error');
+        return;
+      }
+
+      if (!bridgeReady) {
+        showResult('Verification bridge is still loading. Please wait.', 'waiting');
         return;
       }
 
@@ -109,9 +124,9 @@
         return;
       }
 
-      if (scanner) {
-        scanner.clear().catch(() => {});
-      }
+      if (scanner) scanner.clear().catch(() => {});
+
+      busy = false;
 
       scanner = new Html5QrcodeScanner(
         'reader',
@@ -120,15 +135,66 @@
       );
 
       scanner.render(function(decodedText) {
+        if (busy) return;
+        busy = true;
+
         scanner.clear().catch(() => {});
+
+        const requestId = String(Date.now());
+
+        pendingRequest = requestId;
+
+        showResult('QR scanned. Verifying with Google Sheets...', 'waiting');
+
+        bridge.contentWindow.postMessage({
+          type: 'NYANGA_GATE_VERIFY',
+          requestId: requestId,
+          token: decodedText,
+          officer: officer,
+          accessCode: code
+        }, '*');
+
+      }, function() {});
+
+      showResult('Camera starting. Allow camera access.', 'waiting');
+    }
+
+    window.addEventListener('message', function(event) {
+      if (event.source !== bridge.contentWindow) return;
+
+      const data = event.data;
+
+      if (!data || data.type !== 'NYANGA_GATE_RESULT') return;
+      if (data.requestId !== pendingRequest) return;
+
+      pendingRequest = null;
+
+      if (data.result && data.result.valid) {
+        const p = data.result;
+
         showResult(
-          'QR CODE SCANNED\n\nToken: ' + decodedText +
-          '\n\nConnecting to verification system next.',
+          'PASS VALID — NOT CHECKED IN\n\n' +
+          'Name: ' + p.name + '\n' +
+          'Participant ID: ' + p.participantId + '\n' +
+          'Category: ' + p.category,
           'success'
         );
-      }, function() {});
-      
-      showResult('Camera starting. Allow camera access.', 'waiting');
+      } else {
+        showResult(
+          data.result && data.result.message
+            ? data.result.message
+            : 'Verification failed.',
+          'error'
+        );
+      }
+    });
+
+    function resetScanner() {
+      if (scanner) scanner.clear().catch(() => {});
+      scanner = null;
+      busy = false;
+      pendingRequest = null;
+      showResult('Ready for the next participant.', 'waiting');
     }
   </script>
 </body>
