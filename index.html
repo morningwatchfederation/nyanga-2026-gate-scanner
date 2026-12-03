@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nyanga 2026 Gate Scanner</title>
+
+  <script src="https://unpkg.com/html5-qrcode"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f1f4f8;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .container {
+      max-width: 480px;
+      margin: auto;
+      background: white;
+      padding: 24px;
+      border-radius: 14px;
+      box-shadow: 0 3px 12px #0002;
+    }
+
+    h2 { color: #173b68; }
+    p { color: #555; }
+
+    input {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 14px;
+      margin: 15px 0;
+      border: 1px solid #ccc;
+      border-radius: 7px;
+      font-size: 16px;
+    }
+
+    button {
+      width: 100%;
+      padding: 14px;
+      margin-top: 10px;
+      border: none;
+      border-radius: 7px;
+      background: #173b68;
+      color: white;
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    #reader {
+      width: 100%;
+      margin-top: 20px;
+    }
+
+    #result {
+      padding: 16px;
+      margin-top: 20px;
+      border-radius: 8px;
+      white-space: pre-line;
+      font-weight: bold;
+    }
+
+    .waiting { background: #e8eef7; color: #173b68; }
+    .success { background: #d8f3df; color: #176b35; }
+    .error { background: #fde0e0; color: #a00000; }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h2>INTER-FEDERATION YOUTH CAMP</h2>
+    <h3>NYANGA 2026</h3>
+    <p><strong>ANCHORED IN HOPE</strong></p>
+    <p>GATE ADMISSION SCANNER</p>
+
+    <input id="officer" placeholder="Enter gate officer's name">
+
+    <button onclick="startScanner()">START CAMERA / SCAN QR</button>
+
+    <div id="reader"></div>
+
+    <div id="result" class="waiting">
+      Enter your name and start scanning.
+    </div>
+  </div>
+
+  <script>
+    let scanner;
+
+    function showResult(message, type) {
+      const result = document.getElementById('result');
+      result.textContent = message;
+      result.className = type;
+    }
+
+    function startScanner() {
+      const officer = document.getElementById('officer').value.trim();
+
+      if (!officer) {
+        showResult('Please enter the gate officer name.', 'error');
+        return;
+      }
+
+      if (typeof Html5QrcodeScanner === 'undefined') {
+        showResult('QR scanner library failed to load.', 'error');
+        return;
+      }
+
+      if (scanner) {
+        scanner.clear().catch(() => {});
+      }
+
+      scanner = new Html5QrcodeScanner(
+        'reader',
+        { fps: 10, qrbox: { width: 250, height: 250 } },
+        false
+      );
+
+      scanner.render(function(decodedText) {
+        scanner.clear().catch(() => {});
+        showResult(
+          'QR CODE SCANNED\n\nToken: ' + decodedText +
+          '\n\nConnecting to verification system next.',
+          'success'
+        );
+      }, function() {});
+      
+      showResult('Camera starting. Allow camera access.', 'waiting');
+    }
+  </script>
+</body>
+</html>
